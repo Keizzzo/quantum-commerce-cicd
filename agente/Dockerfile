@@ -1,17 +1,23 @@
-# Imagem do agente para o AWS Lambda (deploy da Aula 6 no AWS Academy).
-# Build a partir da raiz do repositório:
-#   docker build --provenance=false -f agente/Dockerfile -t agente .
-FROM public.ecr.aws/lambda/python:3.12
+# Imagem da API do agente (FastAPI). É o artefato que a etapa 4 (build) da esteira constrói e testa.
+# Serve também como "provider simulado local": quem corrigir sobe o agente só com Docker.
+#
+# Build e execução a partir da raiz do repositório:
+#   docker build -f agente/Dockerfile -t agente-quantum .
+#   docker run --rm -p 8000:8000 -e LLM_PROVEDOR=simulado agente-quantum
+#   curl -X POST localhost:8000/chamado -H 'content-type: application/json' -d '{"texto": "meu pedido atrasou"}'
+FROM python:3.12-slim
 
-COPY agente/requirements-lambda.txt .
-RUN pip install --no-cache-dir -r requirements-lambda.txt
+WORKDIR /app
+COPY agente/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Só o que roda em produção: o agente, os prompts e as políticas (nada de testes, gate ou promptfoo)
-COPY agente/atendimento.py agente/llm.py agente/lambda_handler.py ${LAMBDA_TASK_ROOT}/
-COPY agente/prompts ${LAMBDA_TASK_ROOT}/prompts
-COPY agente/politicas ${LAMBDA_TASK_ROOT}/politicas
+# Só o que roda em produção: código, prompts e políticas (nada de testes, golden, gate ou promptfoo)
+COPY agente/app.py agente/atender.py agente/atendimento.py agente/llm.py ./
+COPY agente/prompts ./prompts
+COPY agente/politicas ./politicas
 
 ARG PROMPT_VERSAO=local
 ENV PROMPT_VERSAO=${PROMPT_VERSAO}
 
-CMD ["lambda_handler.handler"]
+EXPOSE 8000
+CMD ["gunicorn", "app:app", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "2"]

@@ -84,8 +84,9 @@ def classificar(chamado: str) -> str:
     return categoria if categoria in CATEGORIAS else "indefinida"
 
 
-def atender(chamado: str) -> dict:
-    categoria = classificar(chamado)
+def atender(chamado: str, categoria: str | None = None) -> dict:
+    """Sem categoria, o roteador decide; com categoria (vinda do classificador), ele é pulado."""
+    categoria = categoria or classificar(chamado)
     trecho = recuperar(chamado, categoria)
     resposta = llm.completar(
         preencher(
