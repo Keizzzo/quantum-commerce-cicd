@@ -1,0 +1,162 @@
+# Esteira de CI/CD do agente de atendimento da Quantum Commerce (trabalho final de Deploy and CI/CD).
+#
+# Nenhuma mudança no agente (prompt, política, modelo, código) chega ao cliente sem provar,
+# automaticamente, que não piorou o atendimento. Cada JOB é uma etapa e aparece separado no GitHub:
+#
+#   1 lint → 2 unitários → 3 dados → 4 build → 5 evals → 6 agent gate → (7 deploy: Etapa C)
+#
+# "needs" encadeia os jobs: se um falha, os seguintes nem começam (falhar rápido e barato:
+# o lint leva segundos, o eval leva ~13 min — não vale gastar 13 min com um erro de digitação).
+#
+# LLM do eval (Settings → Secrets and variables → Actions → Variables):
+#   nada configurado            → Ollama no próprio runner (gratuito)
+#   LLM_BASE_URL + LLM_MODELO   → API compatível com OpenAI (ex.: Azure AI Foundry), com o secret LLM_API_KEY
+#
+# Override: o rótulo "override-agent-gate" no PR libera uma reprovação e a exceção fica registrada.
+name: Esteira do agente
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Um push novo no mesmo PR cancela a execução anterior (não faz sentido avaliar código velho)
+concurrency:
+  group: esteira-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: "1 · Lint"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install ruff==0.11.11
+      - name: Estilo e erros comuns (ruff)
+        run: ruff check . && ruff format --check .
+
+  unitarios:
+    name: "2 · Testes unitários"
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: pytest (sem rede, provedor simulado)
+        run: pytest agente/tests -v --ignore=agente/tests/test_golden.py
+
+  dados:
+    name: "3 · Testes de dados"
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Golden dataset e limites do gate íntegros
+        run: pytest agente/tests/test_golden.py -v
+
+  build:
+    name: "4 · Build"
+    needs: [unitarios, dados]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construir a imagem do agente
+        run: docker build -f agente/Dockerfile --build-arg PROMPT_VERSAO=${{ github.sha }} -t agente:${{ github.sha }} .
+      - name: Testar a imagem (sobe o container e chama a API)
+        run: |
+          docker run -d --name agente -p 8000:8000 -e LLM_PROVEDOR=simulado agente:${{ github.sha }}
+          for i in $(seq 1 15); do curl -sf localhost:8000/ && break; sleep 2; done
+          curl -sf -X POST localhost:8000/chamado -H 'content-type: application/json' \
+            -d '{"texto": "Meu pedido está atrasado há 6 dias úteis"}' | tee resposta.json
+          grep -q '"categoria":"entrega"' resposta.json
+      - name: Logs do container (se falhar)
+        if: failure()
+        run: docker logs agente
+      # "Build once, deploy many": o mesmo pacote testado aqui é o que a etapa 7 vai publicar
+      - name: Montar o pacote de deploy
+        run: |
+          mkdir pacote
+          cp agente/app.py agente/atender.py agente/atendimento.py agente/llm.py agente/requirements.txt pacote/
+          cp -r agente/prompts agente/politicas pacote/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pacote-agente
+          path: pacote
+
+  evals:
+    name: "5 · Evals (golden dataset)"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      LLM_PROVEDOR: openai
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL || 'http://localhost:11434/v1' }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY || 'ollama' }}
+      LLM_MODELO: ${{ vars.LLM_MODELO || 'qwen2.5:3b' }}
+      PROMPTFOO_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - uses: actions/setup-node@v7
+        with: { node-version: "22" }
+      - run: pip install -r requirements.txt
+
+      # Ollama só quando nenhuma API externa foi configurada
+      - name: Cache do modelo do Ollama
+        if: ${{ !vars.LLM_BASE_URL }}
+        uses: actions/cache@v6
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ env.LLM_MODELO }}
+      - name: Subir o Ollama no runner
+        if: ${{ !vars.LLM_BASE_URL }}
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (OLLAMA_MODELS=~/.ollama/models ollama serve > ollama.log 2>&1 &)
+          sleep 5
+          OLLAMA_MODELS=~/.ollama/models ollama pull "$LLM_MODELO"
+
+      - name: Rodar os 36 chamados do golden dataset (promptfoo)
+        # "|| true": casos errados são esperados; quem decide se aprova é o gate (etapa 6)
+        run: |
+          npx -y promptfoo@0.123.1 eval -c agente/promptfooconfig.yaml \
+            -o resultado-eval.json --no-progress-bar --no-table || true
+          test -s resultado-eval.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: resultado-eval
+          path: resultado-eval.json
+
+  agent-gate:
+    name: "6 · Agent gate"
+    needs: evals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install pyyaml==6.0.2
+      - uses: actions/download-artifact@v7
+        with:
+          name: resultado-eval
+      - name: Comparar cada categoria com o piso e com a baseline
+        env:
+          OVERRIDE_AGENT_GATE: >-
+            ${{ contains(github.event.pull_request.labels.*.name, 'override-agent-gate')
+                && format('rótulo override-agent-gate no PR #{0}, aplicado com {1} como autor da execução',
+                          github.event.pull_request.number, github.actor) || '' }}
+        run: python agente/agent_gate.py resultado-eval.json
