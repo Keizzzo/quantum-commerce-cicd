@@ -79,3 +79,8 @@ def test_limites_do_gate_sao_coerentes():
     assert set(limites["piso"]) == {"roteamento", "recuperacao", "resposta"}
     assert all(0 <= piso <= 1 for piso in limites["piso"].values())
     assert 0 <= limites["tolerancia_ruido"] < 1
+    especificos = limites.get("piso_por_categoria") or {}
+    assert set(especificos) <= set(atendimento.CATEGORIAS), "piso_por_categoria com categoria que não existe"
+    for camadas in especificos.values():
+        assert set(camadas) <= {"roteamento", "recuperacao", "resposta"}
+        assert all(0 <= piso <= 1 for piso in camadas.values())
