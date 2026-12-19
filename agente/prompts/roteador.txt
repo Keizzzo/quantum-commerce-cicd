@@ -10,6 +10,12 @@ Classifique o chamado do cliente em exatamente UMA destas categorias:
 - artigo_proibido: anúncio ou compra de item que não pode ser vendido
 - devolucao_ressarcimento: arrependimento, devolver sem defeito, prazo de reembolso
 
+Regras para casos ambíguos:
+- denúncia de anúncio irregular ou produto sem registro na Anvisa → artigo_proibido
+- tamanho, cor ou modelo trocado, coleta para troca → divergente_defeito
+- cancelamento por causa de atraso → entrega
+- cliente que pagou por Pix ou transferência e quer o dinheiro de volta → devolucao_ressarcimento
+
 Responda APENAS com JSON, sem texto antes ou depois: {"categoria": "<categoria>"}
 
 Chamado: {{chamado}}
