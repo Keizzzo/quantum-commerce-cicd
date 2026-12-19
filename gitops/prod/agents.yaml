@@ -7,7 +7,7 @@
 #
 # Segredos (chaves de API) NÃO entram aqui: ficam nas App Settings do Azure / secrets do GitHub.
 ambiente: producao
-versao_config: "2026-12-19.1"   # mude a cada alteração: aparece no /saude e no front
+versao_config: "2026-12-19.2"   # mude a cada alteração: aparece no /saude e no front
 
 agente:
   prompt_versao: roteador-v1
@@ -21,4 +21,4 @@ flags:
   # Kill switch: true = o agente NÃO chama o LLM e todo chamado vai para atendimento humano.
   kill_switch: false
   # Transparência: true = a resposta informa qual política foi consultada.
-  mostrar_politica: false
+  mostrar_politica: true
