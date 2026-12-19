@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atendimento Quantum Commerce</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --card: #ffffff; --text: #1c2330; --muted: #5d6778; --border: #dde1e7;
+      --accent: #2f5bd3; --accent-text: #ffffff; --ok: #1d7a46; --erro: #b42318; --chip: #eef1f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --card: #1b1f27; --text: #e6e9ef; --muted: #9aa3b2; --border: #2c323d;
+        --accent: #6d8ff0; --accent-text: #0c1020; --ok: #4cc485; --erro: #f2786b; --chip: #252b35;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 48px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .selo { font-size: .8rem; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+    .selo b { color: var(--ok); font-weight: 600; }
+    p.sub { color: var(--muted); margin: 4px 0 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+    label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+    textarea, select {
+      width: 100%; font: inherit; color: var(--text); background: var(--bg);
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .linha { display: flex; gap: 12px; align-items: end; margin-top: 14px; flex-wrap: wrap; }
+    .linha > div { flex: 1 1 220px; }
+    button {
+      font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text);
+      border: 0; border-radius: 8px; padding: 10px 20px; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: wait; }
+    .exemplos { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .exemplos button {
+      background: var(--chip); color: var(--text); font-weight: 400; font-size: .85rem; padding: 6px 10px;
+    }
+    #saida { margin-top: 20px; display: none; }
+    .categoria {
+      display: inline-block; font-size: .8rem; font-weight: 600; padding: 2px 10px; border-radius: 999px;
+      background: var(--chip); margin-bottom: 10px;
+    }
+    .erro { color: var(--erro); }
+    .meta { margin-top: 12px; font-size: .8rem; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Atendimento Quantum Commerce</h1>
+    <span class="selo" id="selo">conectando…</span>
+  </header>
+  <p class="sub">Descreva o problema do pedido. O agente identifica a categoria, consulta a política e responde.</p>
+
+  <form class="card" id="form">
+    <label for="texto">Seu chamado</label>
+    <textarea id="texto" required placeholder="Ex.: Meu pedido era pra chegar segunda e já passou uma semana"></textarea>
+    <div class="exemplos" aria-label="Exemplos">
+      <button type="button">Meu pedido está atrasado há 6 dias úteis</button>
+      <button type="button">Abri a caixa e estava vazia, só tinha papel</button>
+      <button type="button">O tênis veio com a logo torta, parece réplica</button>
+      <button type="button">Me arrependi da compra, posso devolver?</button>
+    </div>
+    <div class="linha">
+      <div>
+        <label for="categoria">Categoria (opcional)</label>
+        <select id="categoria">
+          <option value="">Deixar o agente decidir</option>
+          <option value="entrega">entrega</option>
+          <option value="divergente_defeito">divergente_defeito</option>
+          <option value="fraude_vendedor">fraude_vendedor</option>
+          <option value="falsificado">falsificado</option>
+          <option value="artigo_proibido">artigo_proibido</option>
+          <option value="devolucao_ressarcimento">devolucao_ressarcimento</option>
+        </select>
+      </div>
+      <button type="submit" id="enviar">Enviar</button>
+    </div>
+  </form>
+
+  <section class="card" id="saida" aria-live="polite"></section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const escapar = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  fetch("saude").then((r) => r.json()).then((s) => {
+    $("selo").innerHTML = `<b>●</b> ${escapar(s.ambiente)} · ${escapar(s.commit.slice(0, 7))} · ${escapar(s.modelo)}`;
+  }).catch(() => { $("selo").textContent = "API indisponível"; });
+
+  document.querySelectorAll(".exemplos button").forEach((b) =>
+    b.addEventListener("click", () => { $("texto").value = b.textContent; $("texto").focus(); }));
+
+  $("form").addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const saida = $("saida");
+    $("enviar").disabled = true;
+    saida.style.display = "block";
+    saida.innerHTML = "Pensando…";
+    try {
+      const r = await fetch("chamado", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ texto: $("texto").value, categoria: $("categoria").value || null }),
+      });
+      const dados = await r.json();
+      if (!r.ok) throw new Error(typeof dados.detail === "string" ? dados.detail : "requisição inválida");
+      saida.innerHTML = `
+        <span class="categoria">${escapar(dados.categoria)}</span>
+        <div>${escapar(dados.resposta)}</div>
+        <div class="meta">${escapar(dados.ambiente)} · commit ${escapar(dados.commit.slice(0, 7))} · prompt ${escapar(dados.prompt_versao)} · ${escapar(dados.modelo)}</div>`;
+    } catch (erro) {
+      saida.innerHTML = `<span class="erro">Não foi possível atender: ${escapar(erro.message)}</span>`;
+    } finally {
+      $("enviar").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

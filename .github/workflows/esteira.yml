@@ -3,10 +3,14 @@
 # Nenhuma mudança no agente (prompt, política, modelo, código) chega ao cliente sem provar,
 # automaticamente, que não piorou o atendimento. Cada JOB é uma etapa e aparece separado no GitHub:
 #
-#   1 lint → 2 unitários → 3 dados → 4 build → 5 evals → 6 agent gate → (7 deploy: Etapa C)
+#   1 lint → 2 unitários → 3 dados → 4 build → 5 evals → 6 agent gate
+#     → 7a deploy staging (+ smoke test) → 7b deploy produção (aprovação manual + smoke test)
+#
+# Em PR rodam só as etapas 1–6 (o gate decide se o merge é liberado). O deploy (7) roda depois do
+# merge, no push para a main — e publica o MESMO pacote que o build montou e o gate aprovou.
 #
 # "needs" encadeia os jobs: se um falha, os seguintes nem começam (falhar rápido e barato:
-# o lint leva segundos, o eval leva ~13 min — não vale gastar 13 min com um erro de digitação).
+# o lint leva segundos, o eval leva ~9 min — não vale gastar 9 min com um erro de digitação).
 #
 # LLM do eval (Settings → Secrets and variables → Actions → Variables):
 #   nada configurado            → Ollama no próprio runner (gratuito)
@@ -23,10 +27,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Um push novo no mesmo PR cancela a execução anterior (não faz sentido avaliar código velho)
+# Em PR, um push novo cancela a execução anterior (não faz sentido avaliar código velho).
+# Na main, NÃO cancela: interromper um deploy no meio pode deixar o ambiente pela metade —
+# a execução nova espera a anterior terminar.
 concurrency:
   group: esteira-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -74,11 +80,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Construir a imagem do agente
-        run: docker build -f agente/Dockerfile --build-arg PROMPT_VERSAO=${{ github.sha }} -t agente:${{ github.sha }} .
+        run: docker build -f agente/Dockerfile --build-arg COMMIT=${{ github.sha }} -t agente:${{ github.sha }} .
       - name: Testar a imagem (sobe o container e chama a API)
         run: |
           docker run -d --name agente -p 8000:8000 -e LLM_PROVEDOR=simulado agente:${{ github.sha }}
-          for i in $(seq 1 15); do curl -sf localhost:8000/ && break; sleep 2; done
+          for i in $(seq 1 15); do curl -sf localhost:8000/saude && break; sleep 2; done
+          curl -sf localhost:8000/saude | grep -q '"commit":"${{ github.sha }}"'
+          curl -sf localhost:8000/ | grep -q "Atendimento Quantum Commerce"
           curl -sf -X POST localhost:8000/chamado -H 'content-type: application/json' \
             -d '{"texto": "Meu pedido está atrasado há 6 dias úteis"}' | tee resposta.json
           grep -q '"categoria":"entrega"' resposta.json
@@ -90,7 +98,8 @@ jobs:
         run: |
           mkdir pacote
           cp agente/app.py agente/atender.py agente/atendimento.py agente/llm.py agente/requirements.txt pacote/
-          cp -r agente/prompts agente/politicas pacote/
+          cp -r agente/prompts agente/politicas agente/static pacote/
+          echo '{"commit": "${{ github.sha }}"}' > pacote/versao.json
       - uses: actions/upload-artifact@v7
         with:
           name: pacote-agente
@@ -160,3 +169,55 @@ jobs:
                 && format('rótulo override-agent-gate no PR #{0}, aplicado com {1} como autor da execução',
                           github.event.pull_request.number, github.actor) || '' }}
         run: python agente/agent_gate.py resultado-eval.json
+
+  # ---------------------------------------------------------------------------------------------
+  # 7 · Deploy — só depois do merge (push na main). Em PR estes jobs aparecem como "skipped".
+  # Cada job declara um "environment": é dele que vêm o secret AZURE_WEBAPP_PUBLISH_PROFILE e a
+  # variável AZURE_WEBAPP_NAME (mesmos nomes, valores diferentes em staging e producao).
+  # ---------------------------------------------------------------------------------------------
+  deploy-staging:
+    name: "7a · Deploy staging"
+    needs: agent-gate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+    steps:
+      - uses: actions/checkout@v7 # só para ter o azure/smoke-test.sh
+      - uses: actions/download-artifact@v7
+        with:
+          name: pacote-agente # o MESMO pacote que o build montou e o gate aprovou
+          path: pacote
+      - name: Publicar no Azure Web Apps (staging)
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: pacote
+      - name: Smoke test
+        run: bash azure/smoke-test.sh "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net" "${{ github.sha }}"
+
+  deploy-producao:
+    name: "7b · Deploy produção"
+    needs: deploy-staging # só promove o que já funcionou em staging
+    runs-on: ubuntu-latest
+    # O ambiente "producao" tem Required reviewers: o job PARA aqui e espera alguém clicar em
+    # "Approve and deploy" (Continuous Delivery). Sem essa regra, iria direto (Continuous Deployment).
+    environment:
+      name: producao
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: pacote-agente
+          path: pacote
+      - name: Publicar no Azure Web Apps (produção)
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: pacote
+      - name: Smoke test
+        run: bash azure/smoke-test.sh "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net" "${{ github.sha }}"

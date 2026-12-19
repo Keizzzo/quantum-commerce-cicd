@@ -15,9 +15,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY agente/app.py agente/atender.py agente/atendimento.py agente/llm.py ./
 COPY agente/prompts ./prompts
 COPY agente/politicas ./politicas
+COPY agente/static ./static
 
-ARG PROMPT_VERSAO=local
-ENV PROMPT_VERSAO=${PROMPT_VERSAO}
+# COMMIT = qual versão do código está nesta imagem (aparece em /saude); a esteira passa o SHA do commit
+ARG COMMIT=local
+ENV COMMIT=${COMMIT}
 
 EXPOSE 8000
 CMD ["gunicorn", "app:app", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "2"]
