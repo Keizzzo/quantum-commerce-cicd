@@ -1,0 +1,25 @@
+# Configuração do agente no ambiente de STAGING — a fonte da verdade do que roda em
+# https://quantum-agente-staging-95ccca.azurewebsites.net
+#
+# GitOps: este arquivo só muda por Pull Request. A esteira valida (etapa 3), avalia o agente
+# (etapas 5–6) e publica; ninguém altera o ambiente pelo portal do Azure. Para levar uma mudança
+# para produção, abra OUTRO PR copiando-a para gitops/prod/agents.yaml (promoção).
+#
+# Segredos (chaves de API) NÃO entram aqui: ficam nas App Settings do Azure / secrets do GitHub.
+ambiente: staging
+versao_config: "2026-12-19.1"   # mude a cada alteração: aparece no /saude e no front
+
+agente:
+  prompt_versao: roteador-v1
+  provedor: simulado            # simulado | openai | bedrock
+  modelo: regras-v1
+  geracao:
+    temperatura: 0.0
+    max_tokens_resposta: 160
+
+flags:
+  # Kill switch: true = o agente NÃO chama o LLM e todo chamado vai para atendimento humano.
+  # É o "botão de emergência" do rollout: desligar a IA sem precisar de deploy de código.
+  kill_switch: false
+  # Transparência: true = a resposta informa qual política foi consultada.
+  mostrar_politica: false

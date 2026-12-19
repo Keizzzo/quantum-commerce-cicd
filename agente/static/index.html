@@ -94,7 +94,7 @@
   const escapar = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
   fetch("saude").then((r) => r.json()).then((s) => {
-    $("selo").innerHTML = `<b>●</b> ${escapar(s.ambiente)} · ${escapar(s.commit.slice(0, 7))} · ${escapar(s.modelo)}`;
+    $("selo").innerHTML = `<b>●</b> ${escapar(s.ambiente)} · ${escapar(s.commit.slice(0, 7))} · config ${escapar(s.config_versao)} · ${escapar(s.modelo)}`;
   }).catch(() => { $("selo").textContent = "API indisponível"; });
 
   document.querySelectorAll(".exemplos button").forEach((b) =>
@@ -115,9 +115,10 @@
       const dados = await r.json();
       if (!r.ok) throw new Error(typeof dados.detail === "string" ? dados.detail : "requisição inválida");
       saida.innerHTML = `
-        <span class="categoria">${escapar(dados.categoria)}</span>
+        <span class="categoria">${escapar(dados.modo === "humano" ? "atendimento humano" : dados.categoria)}</span>
         <div>${escapar(dados.resposta)}</div>
-        <div class="meta">${escapar(dados.ambiente)} · commit ${escapar(dados.commit.slice(0, 7))} · prompt ${escapar(dados.prompt_versao)} · ${escapar(dados.modelo)}</div>`;
+        ${dados.documento ? `<div class="meta">📄 política consultada: ${escapar(dados.documento)}</div>` : ""}
+        <div class="meta">${escapar(dados.ambiente)} · commit ${escapar(dados.commit.slice(0, 7))} · config ${escapar(dados.config_versao)} · prompt ${escapar(dados.prompt_versao)} · ${escapar(dados.modelo)}</div>`;
     } catch (erro) {
       saida.innerHTML = `<span class="erro">Não foi possível atender: ${escapar(erro.message)}</span>`;
     } finally {

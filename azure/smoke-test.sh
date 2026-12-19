@@ -14,6 +14,8 @@ set -euo pipefail
 URL="${1:?informe a URL do app}"
 ESPERADO="${2:-}"
 TENTATIVAS="${TENTATIVAS:-40}"   # 40 × 15 s = 10 min: o Azure roda o pip install no primeiro deploy
+# No Windows, "python3" costuma ser só um atalho para a Microsoft Store: usa o que de fato roda
+PY=python3; "$PY" -c "" 2>/dev/null || PY=python
 
 echo "→ Esperando $URL/saude responder${ESPERADO:+ com o commit ${ESPERADO:0:7}}"
 for i in $(seq 1 "$TENTATIVAS"); do
@@ -47,15 +49,19 @@ JSON
 resposta=$(echo "$saida" | head -n -1)
 latencia=$(echo "$saida" | tail -n 1)
 echo "  $resposta"
-echo "$resposta" | python3 -c '
+echo "$resposta" | "$PY" -c '
 import json, sys
 r = json.load(sys.stdin)
 validas = {"entrega", "divergente_defeito", "fraude_vendedor", "falsificado", "artigo_proibido",
            "devolucao_ressarcimento"}
 categoria = r["categoria"]
 assert r["resposta"].strip(), "resposta vazia"
-assert categoria in validas, "categoria inválida: " + categoria
-print("  ✓ categoria=" + categoria + " ambiente=" + r["ambiente"] + " modelo=" + r["modelo"])
+if r.get("modo") == "humano":  # kill switch ligado no gitops: resposta de atendimento humano é o esperado
+    print("  ✓ kill switch ligado: chamado encaminhado para atendimento humano")
+else:
+    assert categoria in validas, "categoria inválida: " + categoria
+print("  ✓ categoria=" + categoria + " ambiente=" + r["ambiente"] + " config=" + r["config_versao"]
+      + " modelo=" + r["modelo"])
 '
 printf '  ✓ latência do chamado: %.2f s\n' "$latencia"
 

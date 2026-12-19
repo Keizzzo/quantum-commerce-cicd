@@ -45,10 +45,16 @@ def validar_categoria(categoria: str | None) -> str | None:
     return categoria
 
 
-def atender(texto: str, categoria: str | None = None) -> dict:
-    """Contrato oficial. Retorna {"resposta": str, "categoria": str}."""
+def atender(texto: str, categoria: str | None = None, mostrar_politica: bool = False) -> dict:
+    """Contrato oficial. Retorna {"resposta": str, "categoria": str}.
+
+    Com mostrar_politica (feature flag do GitOps), acrescenta "documento": a política consultada.
+    """
     limpo = sanitizar(texto)
     if not limpo:
         raise ValueError("o texto do chamado está vazio")
     resultado = atendimento.atender(limpo, validar_categoria(categoria))
-    return {"resposta": resultado["resposta"], "categoria": resultado["categoria"]}
+    contrato = {"resposta": resultado["resposta"], "categoria": resultado["categoria"]}
+    if mostrar_politica:
+        contrato["documento"] = resultado["documento"]
+    return contrato

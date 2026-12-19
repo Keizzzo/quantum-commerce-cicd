@@ -28,7 +28,9 @@ MODELO = os.environ.get("LLM_MODELO", _PADRAO.get(PROVEDOR, ""))
 _cliente = None
 
 
-def completar(prompt: str, temperatura: float = 0.0, max_tokens: int = 400) -> str:
+def completar(prompt: str, temperatura: float | None = None, max_tokens: int = 400) -> str:
+    if temperatura is None:  # padrão vem da configuração GitOps do ambiente (ou 0, local/evals)
+        temperatura = float(os.environ.get("LLM_TEMPERATURA", "0"))
     if PROVEDOR == "simulado":
         return _simulado(prompt)
     if PROVEDOR == "bedrock":
