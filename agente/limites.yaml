@@ -1,19 +1,31 @@
-# Critérios do agent gate — mudar este arquivo também passa por PR e revisão.
+# Critérios do agent gate — mudar este arquivo também passa por PR, pela esteira e por revisão.
 #
-# Com 6 casos por categoria, cada caso vale ~17 p.p. Estes limites foram calibrados contra o RUÍDO
-# MEDIDO do modelo gratuito do laboratório (qwen2.5:3b via Ollama): o mesmo código, no mesmo tipo de
-# runner do GitHub, deu 86% e depois 81% de média na camada de resposta, com categorias oscilando
-# até 2 casos entre execuções. Piso de 3 de 6 e tolerância de 2 casos evitam reprovar um PR que não
-# mudou nada; uma degradação real (ex.: perder uma categoria inteira) derruba 3 ou mais casos e é
-# pega. O provedor "simulado" (palavras-chave) continua reprovando.
-#
-# Dataset pequeno = gate frouxo. Ao trocar pelos 200 chamados e pelo LLM do seu grupo, recalibre:
-# o piso vem da baseline de produção, e com mais casos por categoria dá para apertar.
+# Calibrado em 2026-12-18 com 4 execuções do MESMO agente (PRs #1 e #2 e os merges), no modelo do
+# eval (qwen2.5:3b via Ollama, temperature 0) e no runner do GitHub. Com 6 casos por categoria, cada
+# caso vale ~17 p.p. O que medimos:
+#   - roteamento e recuperação praticamente não oscilam (só 1 categoria variou, em 1 caso);
+#   - a resposta oscila no máximo 1 caso por categoria entre execuções;
+#   - nenhuma categoria oscilou 2 casos.
+# A baseline (baseline.json) é a mediana inferior dessas 4 execuções: agent_gate.py --calibrar.
+
+# Piso geral: vale para toda categoria que não tenha piso próprio abaixo.
 piso:
   roteamento: 0.5
   recuperacao: 0.5
   resposta: 0.5
-tolerancia_ruido: 0.34  # cair até 2 casos de 6 pode ser variação do LLM; cair 3 ou mais é regressão
+
+# Categorias de RISCO (prejuízo financeiro ou problema legal/regulatório): o roteamento e a
+# recuperação ficam travados no nível medido — são estáveis, então qualquer queda é regressão real.
+# Um golpe roteado como "devolução" recebe a política errada e o cliente pode perder o dinheiro.
+# A camada de resposta dessas categorias continua no piso geral: subir agora reprovaria o agente
+# atual só por ruído. Dívida declarada: melhorar o prompt/política e então apertar.
+piso_por_categoria:
+  fraude_vendedor:  {roteamento: 0.83, recuperacao: 0.83}   # 5 de 6 nas 4 execuções
+  artigo_proibido:  {roteamento: 0.66, recuperacao: 0.66}   # 4 de 6 nas 4 execuções (a mais fraca)
+  falsificado:      {roteamento: 1.0,  recuperacao: 1.0}    # 6 de 6 nas 4 execuções
+
+# Ruído máximo medido = 1 caso (0,167). Cair 1 caso é variação do LLM; cair 2 ou mais é regressão.
+tolerancia_ruido: 0.17
 
 # Juiz de fidelidade (extra opcional, ver promptfooconfig-juiz.yaml). Por padrão só informa; com
 # um modelo juiz maior, defina JUIZ_BLOQUEIA=true para ele valer como critério de bloqueio.

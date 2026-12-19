@@ -65,4 +65,26 @@ editar uma política e o fato anotado sumir, a esteira avisa antes de o gate cul
 > `limites.yaml`. Se qualquer categoria ficar abaixo do seu piso — mesmo que a média geral melhore —
 > o script deve retornar exit code 1 e barrar o merge do PR no GitHub Actions.
 
-*(Será executado e documentado na Etapa D, junto com a calibração dos pisos a partir da baseline medida.)*
+> Antes de fixar os limiares, meça o ruído: com várias execuções do MESMO agente, calcule quanto cada
+> categoria oscila e gere a baseline a partir delas. Pisos podem ser mais altos nas categorias de risco
+> (fraude e item proibido). Escreva os testes Pytest do gate (sem LLM) e um script que demonstre uma
+> regressão real sendo barrada.
+
+**Ajustes da revisão:**
+- **Medir antes de definir.** Comparamos 4 execuções do agente sem mudança (PRs #1 e #2 e os dois
+  merges). Roteamento e recuperação quase não variam; a resposta oscila **no máximo 1 caso** por
+  categoria — mesmo com `temperature=0`. Daí a tolerância de **1 caso (0,17)**, no lugar dos 2 casos
+  (0,34) do template, que deixariam passar uma queda real de 2 casos em fraude.
+- **Baseline calibrada, não escolhida à mão:** `agent_gate.py --calibrar` grava a **mediana inferior**
+  das execuções (um valor que o agente de fato atingiu; não premia a execução de sorte).
+- **Piso por categoria de risco** (`piso_por_categoria`): `fraude_vendedor`, `artigo_proibido` e
+  `falsificado` têm o roteamento e a recuperação travados no nível medido. A camada de resposta
+  ficou no piso geral (50%): subir agora reprovaria o agente atual por ruído — dívida declarada.
+- Teste de segurança: **o agente atual passa na própria régua** (senão o gate travaria todo PR).
+- Demonstração: `agente/demonstrar_regressao.sh` cria um PR com uma mudança "inocente" no prompt do
+  roteador que melhora casos que sempre falhavam, mas desvia golpes de Pix/transferência para
+  devolução. O gate deve reprovar por `fraude_vendedor`, mesmo que a média não piore.
+
+**Resultado:** 11 testes do gate passando; as 4 execuções reais reavaliadas com a régua nova continuam
+aprovadas. Achado do eval: alguns casos falham **sempre** (ex.: "Como faço para denunciar um anúncio
+irregular?") — é fraqueza real do agente, não ruído, e `artigo_proibido` é a categoria mais fraca.
