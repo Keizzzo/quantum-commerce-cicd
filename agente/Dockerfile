@@ -11,11 +11,13 @@ WORKDIR /app
 COPY agente/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Só o que roda em produção: código, prompts e políticas (nada de testes, golden, gate ou promptfoo)
-COPY agente/app.py agente/atender.py agente/atendimento.py agente/llm.py ./
+# Só o que roda em produção: código, prompts, políticas e config (nada de testes, golden, gate ou promptfoo)
+COPY agente/app.py agente/atender.py agente/atendimento.py agente/configuracao.py agente/llm.py ./
 COPY agente/prompts ./prompts
 COPY agente/politicas ./politicas
 COPY agente/static ./static
+# Configuração GitOps dos ambientes (o app escolhe pela variável AMBIENTE)
+COPY gitops ./gitops
 
 # COMMIT = qual versão do código está nesta imagem (aparece em /saude); a esteira passa o SHA do commit
 ARG COMMIT=local

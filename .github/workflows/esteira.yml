@@ -59,7 +59,7 @@ jobs:
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
       - name: pytest (sem rede, provedor simulado)
-        run: pytest agente/tests -v --ignore=agente/tests/test_golden.py
+        run: pytest agente/tests -v --ignore=agente/tests/test_golden.py --ignore=agente/tests/test_gitops.py
 
   dados:
     name: "3 · Testes de dados"
@@ -70,8 +70,8 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - name: Golden dataset e limites do gate íntegros
-        run: pytest agente/tests/test_golden.py -v
+      - name: Golden dataset, limites do gate e configuração GitOps íntegros
+        run: pytest agente/tests/test_golden.py agente/tests/test_gitops.py -v
 
   build:
     name: "4 · Build"
@@ -83,9 +83,12 @@ jobs:
         run: docker build -f agente/Dockerfile --build-arg COMMIT=${{ github.sha }} -t agente:${{ github.sha }} .
       - name: Testar a imagem (sobe o container e chama a API)
         run: |
-          docker run -d --name agente -p 8000:8000 -e LLM_PROVEDOR=simulado agente:${{ github.sha }}
+          # AMBIENTE=staging: o container precisa achar e aplicar gitops/staging/agents.yaml
+          docker run -d --name agente -p 8000:8000 -e AMBIENTE=staging agente:${{ github.sha }}
           for i in $(seq 1 15); do curl -sf localhost:8000/saude && break; sleep 2; done
-          curl -sf localhost:8000/saude | grep -q '"commit":"${{ github.sha }}"'
+          curl -sf localhost:8000/saude | tee saude.json
+          grep -q '"commit":"${{ github.sha }}"' saude.json
+          ! grep -q '"config_versao":"sem-gitops"' saude.json
           curl -sf localhost:8000/ | grep -q "Atendimento Quantum Commerce"
           curl -sf -X POST localhost:8000/chamado -H 'content-type: application/json' \
             -d '{"texto": "Meu pedido está atrasado há 6 dias úteis"}' | tee resposta.json
@@ -97,8 +100,8 @@ jobs:
       - name: Montar o pacote de deploy
         run: |
           mkdir pacote
-          cp agente/app.py agente/atender.py agente/atendimento.py agente/llm.py agente/requirements.txt pacote/
-          cp -r agente/prompts agente/politicas agente/static pacote/
+          cp agente/app.py agente/atender.py agente/atendimento.py agente/configuracao.py agente/llm.py             agente/requirements.txt pacote/
+          cp -r agente/prompts agente/politicas agente/static gitops pacote/
           echo '{"commit": "${{ github.sha }}"}' > pacote/versao.json
       - uses: actions/upload-artifact@v7
         with:

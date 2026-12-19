@@ -26,8 +26,9 @@ CATEGORIAS = [
     "artigo_proibido",
     "devolucao_ressarcimento",
 ]
-# Versão do prompt ativa — no GitOps (Aula 3) ela vem do inference-config
+# Versão do prompt e tamanho máximo da resposta: no Azure vêm de gitops/<ambiente>/agents.yaml
 PROMPT_VERSAO = os.environ.get("PROMPT_VERSAO", "arquivo")
+MAX_TOKENS_RESPOSTA = int(os.environ.get("LLM_MAX_TOKENS_RESPOSTA", "160"))
 _STOPWORDS = set(
     "a o e de da do das dos em no na nos nas um uma para por com que se eu me meu minha ja ou".split()
 )
@@ -96,7 +97,7 @@ def atender(chamado: str, categoria: str | None = None) -> dict:
             contexto=trecho["texto"],
             chamado=chamado,
         ),
-        max_tokens=160,
+        max_tokens=MAX_TOKENS_RESPOSTA,
     )
     return {
         "categoria": categoria,

@@ -82,8 +82,10 @@ editar uma política e o fato anotado sumir, a esteira avisa antes de o gate cul
   ficou no piso geral (50%): subir agora reprovaria o agente atual por ruído — dívida declarada.
 - Teste de segurança: **o agente atual passa na própria régua** (senão o gate travaria todo PR).
 - Demonstração: `agente/demonstrar_regressao.sh` cria um PR com uma mudança "inocente" no prompt do
-  roteador que melhora casos que sempre falhavam, mas desvia golpes de Pix/transferência para
-  devolução. O gate deve reprovar por `fraude_vendedor`, mesmo que a média não piore.
+  roteador que melhora casos que sempre falhavam, mas tenta desviar golpes de Pix/transferência para
+  devolução. **Resultado real (PR #4):** o modelo resistiu à armadilha de fraude, mas a mudança quebrou
+  `artigo_proibido` ("remédio controlado sem receita" → fraude; "filhote de papagaio" → falsificado)
+  enquanto a média subia de 86% para 89%. O gate reprovou pelo piso de risco e o merge foi bloqueado.
 
 **Resultado:** 11 testes do gate passando; as 4 execuções reais reavaliadas com a régua nova continuam
 aprovadas. Achado do eval: alguns casos falham **sempre** (ex.: "Como faço para denunciar um anúncio

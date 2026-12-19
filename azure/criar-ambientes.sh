@@ -40,7 +40,7 @@ criar_app() {
   az webapp config set -g "$GRUPO" -n "$app" --startup-file "$INICIO" --always-on true -o none
   az webapp update -g "$GRUPO" -n "$app" --https-only true -o none
   # Variáveis de ambiente do app. SCM_DO_BUILD_DURING_DEPLOYMENT=true: o Azure roda o pip install no deploy.
-  # LLM_PROVEDOR=simulado por enquanto (sem custo de IA); trocar por um modelo real é uma mudança de config.
+  # LLM_PROVEDOR=simulado é só o valor de reserva: quem manda é gitops/<ambiente>/agents.yaml (o Git vence o portal).
   az webapp config appsettings set -g "$GRUPO" -n "$app" -o none --settings \
     SCM_DO_BUILD_DURING_DEPLOYMENT=true WEBSITES_PORT=8000 LLM_PROVEDOR=simulado AMBIENTE="$ambiente"
   # Apps novos vêm com a autenticação básica de deploy DESLIGADA; sem ela o publish profile dá 401
