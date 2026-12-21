@@ -91,10 +91,22 @@
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
+
+  // Identificador anônimo deste navegador: o canary usa para manter a pessoa sempre na mesma versão.
+  // Se o navegador não deixar guardar (aba anônima, bloqueio), vale só enquanto a página estiver aberta.
+  const clienteId = (() => {
+    const novo = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+    try {
+      let id = localStorage.getItem("cliente_id");
+      if (!id) { id = novo(); localStorage.setItem("cliente_id", id); }
+      return id;
+    } catch (e) { return novo(); }
+  })();
   const escapar = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
   fetch("saude").then((r) => r.json()).then((s) => {
-    $("selo").innerHTML = `<b>●</b> ${escapar(s.ambiente)} · ${escapar(s.commit.slice(0, 7))} · config ${escapar(s.config_versao)} · ${escapar(s.modelo)}`;
+    const canary = s.canary ? ` · canary ${escapar(s.canary.percentual)}%` : "";
+    $("selo").innerHTML = `<b>●</b> ${escapar(s.ambiente)} · ${escapar(s.commit.slice(0, 7))} · config ${escapar(s.config_versao)} · ${escapar(s.modelo)}${canary}`;
   }).catch(() => { $("selo").textContent = "API indisponível"; });
 
   document.querySelectorAll(".exemplos button").forEach((b) =>
@@ -110,7 +122,7 @@
       const r = await fetch("chamado", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ texto: $("texto").value, categoria: $("categoria").value || null }),
+        body: JSON.stringify({ texto: $("texto").value, categoria: $("categoria").value || null, cliente_id: clienteId }),
       });
       const dados = await r.json();
       if (!r.ok) throw new Error(typeof dados.detail === "string" ? dados.detail : "requisição inválida");
@@ -118,7 +130,8 @@
         <span class="categoria">${escapar(dados.modo === "humano" ? "atendimento humano" : dados.categoria)}</span>
         <div>${escapar(dados.resposta)}</div>
         ${dados.documento ? `<div class="meta">📄 política consultada: ${escapar(dados.documento)}</div>` : ""}
-        <div class="meta">${escapar(dados.ambiente)} · commit ${escapar(dados.commit.slice(0, 7))} · config ${escapar(dados.config_versao)} · prompt ${escapar(dados.prompt_versao)} · ${escapar(dados.modelo)}</div>`;
+        <div class="meta">versão ${escapar(dados.versao || "—")} · prompt ${escapar(dados.prompt_versao)}</div>
+        <div class="meta">${escapar(dados.ambiente)} · commit ${escapar(dados.commit.slice(0, 7))} · config ${escapar(dados.config_versao)} · ${escapar(dados.modelo)}</div>`;
     } catch (erro) {
       saida.innerHTML = `<span class="erro">Não foi possível atender: ${escapar(erro.message)}</span>`;
     } finally {

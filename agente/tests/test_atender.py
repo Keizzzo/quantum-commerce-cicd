@@ -95,6 +95,6 @@ def test_devolve_exatamente_resposta_e_categoria():
 def test_o_llm_recebe_o_texto_ja_limpo(monkeypatch):
     recebidos = []
     original = atendimento.atender
-    monkeypatch.setattr(atendimento, "atender", lambda t, c: recebidos.append(t) or original(t, c))
+    monkeypatch.setattr(atendimento, "atender", lambda t, c, v=None: recebidos.append(t) or original(t, c, v))
     atender.atender("<p>meu pedido 📦 atrasou</p>", "entrega")
     assert recebidos == ["meu pedido atrasou"]

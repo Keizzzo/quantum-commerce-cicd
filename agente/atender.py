@@ -45,15 +45,18 @@ def validar_categoria(categoria: str | None) -> str | None:
     return categoria
 
 
-def atender(texto: str, categoria: str | None = None, mostrar_politica: bool = False) -> dict:
+def atender(
+    texto: str, categoria: str | None = None, mostrar_politica: bool = False, versoes: dict | None = None
+) -> dict:
     """Contrato oficial. Retorna {"resposta": str, "categoria": str}.
 
     Com mostrar_politica (feature flag do GitOps), acrescenta "documento": a política consultada.
+    versoes escolhe o prompt de cada sub-agente (usado pelo canary); padrão: as versões estáveis.
     """
     limpo = sanitizar(texto)
     if not limpo:
         raise ValueError("o texto do chamado está vazio")
-    resultado = atendimento.atender(limpo, validar_categoria(categoria))
+    resultado = atendimento.atender(limpo, validar_categoria(categoria), versoes)
     contrato = {"resposta": resultado["resposta"], "categoria": resultado["categoria"]}
     if mostrar_politica:
         contrato["documento"] = resultado["documento"]
