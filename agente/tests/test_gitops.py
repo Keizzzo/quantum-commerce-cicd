@@ -40,12 +40,53 @@ def test_validacao_pega_os_erros_comuns():
     config = ler("staging")
     config["ambiente"] = "producao"
     config["agente"]["provedor"] = "gpt"
-    config["agente"]["geracao"]["temperatura"] = 1.5
+    config["agente"]["decodificacao"]["temperatura"] = 1.5
+    config["agente"]["decodificacao"]["top_p"] = 0
+    config["agente"]["subagentes"]["roteador"] = "v99"
     config["flags"]["kill_switch"] = "sim"
     config["agente"]["api_key"] = "sk-123"
     config["agente"]["github_token"] = "ghp-123"
     erros = " | ".join(configuracao.validar(config, "staging"))
-    esperados = ["ambiente declarado", "provedor inválido", "temperatura", "kill_switch", "agente.api_key"]
+    esperados = [
+        "ambiente declarado",
+        "provedor inválido",
+        "temperatura",
+        "top_p",
+        "roteador-v99.txt",
+        "kill_switch",
+        "agente.api_key",
+    ]
     for trecho in [*esperados, "agente.github_token"]:
         assert trecho in erros
     assert "max_tokens_resposta" not in erros  # "tokens" de tamanho de resposta não é segredo
+
+
+def test_producao_so_faz_canary_do_que_ja_esta_em_staging():
+    """Regra de promoção: a versão nova de produção tem de ser a que staging já roda (e o gate já avaliou)."""
+    staging = ler("staging")["agente"]["subagentes"]
+    canary = ler("producao")["rollout"]["canary"]
+    for nome, versao in canary["subagentes"].items():
+        assert versao == staging[nome], f"canary de {nome} em {versao}, mas staging roda {staging[nome]}"
+
+
+@pytest.mark.parametrize(
+    "mudanca, erro",
+    [
+        ({"ativo": True, "percentual": 5, "subagentes": {}}, "sem nenhuma versão nova"),
+        ({"ativo": True, "percentual": 100, "subagentes": {"roteador": "v1"}}, "entre 1 e 99"),
+        ({"ativo": False, "percentual": 150}, "inteiro de 0 a 100"),
+        ({"subagentes": {"roteador": "v99"}}, "roteador-v99.txt"),
+        ({"categorias_shadow": ["categoria_que_nao_existe"]}, "categoria inexistente"),
+    ],
+    ids=str,
+)
+def test_validacao_do_canary(mudanca, erro):
+    config = ler("producao")
+    config["rollout"]["canary"].update(mudanca)
+    assert any(erro in e for e in configuracao.validar(config, "producao"))
+
+
+def test_canary_nao_se_usa_em_staging():
+    config = ler("staging")
+    config["rollout"]["canary"].update({"ativo": True, "percentual": 5, "subagentes": {"roteador": "v1"}})
+    assert any("não se usa em staging" in e for e in configuracao.validar(config, "staging"))

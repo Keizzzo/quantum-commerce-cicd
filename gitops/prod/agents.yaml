@@ -1,24 +1,38 @@
 # Configuração do agente no ambiente de PRODUÇÃO — a fonte da verdade do que roda em
 # https://quantum-agente-prod-95ccca.azurewebsites.net
 #
-# GitOps: este arquivo só muda por Pull Request, de preferência PROMOVENDO algo que já está em
-# gitops/staging/agents.yaml e funcionou lá. A esteira valida, avalia e publica; o deploy de
-# produção ainda exige aprovação manual (environment "producao").
+# GitOps: este arquivo só muda por Pull Request. A esteira valida (etapa 3), avalia o agente (etapas 5–6)
+# e publica; ninguém altera o ambiente pelo portal do Azure.
+#
+# Produção só recebe o que já passou por staging: primeiro como CANARY (uma fatia dos clientes), depois
+# promovido a versão estável. O deploy de produção ainda exige aprovação manual (environment "producao").
 #
 # Segredos (chaves de API) NÃO entram aqui: ficam nas App Settings do Azure / secrets do GitHub.
 ambiente: producao
-versao_config: "2026-12-19.2"   # mude a cada alteração: aparece no /saude e no front
+versao_config: "2026-12-21.1"   # mude a cada alteração: aparece no /saude e no front
 
 agente:
-  prompt_versao: roteador-v1
   provedor: simulado            # simulado | openai | bedrock
   modelo: regras-v1
-  geracao:
-    temperatura: 0.0
+  decodificacao:
+    temperatura: 0.0            # 0 = sempre a palavra mais provável (mais previsível)
+    top_p: 1.0                  # 1.0 = considera todas as palavras possíveis
     max_tokens_resposta: 160
+  subagentes:                   # versão ESTÁVEL do prompt de cada sub-agente: agente/prompts/<nome>-<versao>.txt
+    roteador: v1
+    especialista: v1
 
 flags:
   # Kill switch: true = o agente NÃO chama o LLM e todo chamado vai para atendimento humano.
   kill_switch: false
   # Transparência: true = a resposta informa qual política foi consultada.
   mostrar_politica: true
+
+rollout:
+  canary:
+    ativo: false
+    percentual: 0               # % dos clientes que recebem a versão nova (5 → 25 → 100)
+    subagentes: {}              # só o que muda em relação à estável, ex.: {roteador: v2}
+    # Nestas categorias a versão nova roda em SHADOW: o cliente recebe a resposta da estável e a nova
+    # só é registrada no log para comparação. Erro aqui custa dinheiro do cliente ou é problema legal.
+    categorias_shadow: [fraude_vendedor, artigo_proibido]

@@ -54,7 +54,7 @@ def main() -> None:
     ).stdout.strip()
     tags = {"git_commit": commit or "desconhecido", **metricas_do_gate(args.resultado_gate)}
     for nome in PROMPTS:
-        texto = (RAIZ / "agente" / "prompts" / f"{nome}.txt").read_text(encoding="utf-8")
+        texto = (RAIZ / "agente" / "prompts" / f"{nome}-v1.txt").read_text(encoding="utf-8")
         prompt = mlflow.genai.register_prompt(
             name=f"quantum-{nome}", template=texto, commit_message=args.mensagem, tags=tags
         )

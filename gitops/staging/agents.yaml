@@ -1,21 +1,26 @@
 # Configuração do agente no ambiente de STAGING — a fonte da verdade do que roda em
 # https://quantum-agente-staging-95ccca.azurewebsites.net
 #
-# GitOps: este arquivo só muda por Pull Request. A esteira valida (etapa 3), avalia o agente
-# (etapas 5–6) e publica; ninguém altera o ambiente pelo portal do Azure. Para levar uma mudança
-# para produção, abra OUTRO PR copiando-a para gitops/prod/agents.yaml (promoção).
+# GitOps: este arquivo só muda por Pull Request. A esteira valida (etapa 3), avalia o agente (etapas 5–6)
+# e publica; ninguém altera o ambiente pelo portal do Azure.
+#
+# Staging é onde a versão NOVA de um prompt entra primeiro, a 100%: é ela que o agent gate avalia.
+# Para levar a produção, abra outro PR em gitops/prod/agents.yaml (canary e depois promoção).
 #
 # Segredos (chaves de API) NÃO entram aqui: ficam nas App Settings do Azure / secrets do GitHub.
 ambiente: staging
-versao_config: "2026-12-19.2"   # mude a cada alteração: aparece no /saude e no front
+versao_config: "2026-12-21.1"   # mude a cada alteração: aparece no /saude e no front
 
 agente:
-  prompt_versao: roteador-v1
   provedor: simulado            # simulado | openai | bedrock
   modelo: regras-v1
-  geracao:
-    temperatura: 0.0
+  decodificacao:
+    temperatura: 0.0            # 0 = sempre a palavra mais provável (mais previsível)
+    top_p: 1.0                  # 1.0 = considera todas as palavras possíveis
     max_tokens_resposta: 160
+  subagentes:                   # versão do prompt de cada sub-agente: agente/prompts/<nome>-<versao>.txt
+    roteador: v1
+    especialista: v1
 
 flags:
   # Kill switch: true = o agente NÃO chama o LLM e todo chamado vai para atendimento humano.
@@ -23,3 +28,10 @@ flags:
   kill_switch: false
   # Transparência: true = a resposta informa qual política foi consultada.
   mostrar_politica: true
+
+rollout:
+  canary:                       # em staging fica sempre desligado: aqui a versão nova já roda a 100%
+    ativo: false
+    percentual: 0
+    subagentes: {}
+    categorias_shadow: [fraude_vendedor, artigo_proibido]

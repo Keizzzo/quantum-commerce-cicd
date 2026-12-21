@@ -102,13 +102,22 @@ def test_saude_mostra_versao_da_config_e_flags(monkeypatch):
 
 @pytest.mark.parametrize("ambiente", ["staging", "producao"])
 def test_aplicar_exporta_a_config_do_ambiente(monkeypatch, ambiente):
-    variaveis = ("LLM_PROVEDOR", "LLM_MODELO", "PROMPT_VERSAO", "LLM_TEMPERATURA", "LLM_MAX_TOKENS_RESPOSTA")
+    variaveis = (
+        "LLM_PROVEDOR",
+        "LLM_MODELO",
+        "PROMPT_ROTEADOR",
+        "PROMPT_ESPECIALISTA",
+        "LLM_TEMPERATURA",
+        "LLM_TOP_P",
+        "LLM_MAX_TOKENS_RESPOSTA",
+    )
     for variavel in variaveis:
         monkeypatch.setenv(variavel, "valor-do-portal")  # monkeypatch restaura depois do teste
     config = configuracao.aplicar(ambiente)
     assert config["ambiente"] == ambiente
     assert os.environ["LLM_PROVEDOR"] == config["agente"]["provedor"]  # o Git vence o portal
-    assert os.environ["LLM_TEMPERATURA"] == str(config["agente"]["geracao"]["temperatura"])
+    assert os.environ["LLM_TOP_P"] == str(config["agente"]["decodificacao"]["top_p"])
+    assert os.environ["PROMPT_ROTEADOR"] == config["agente"]["subagentes"]["roteador"]
 
 
 def test_sem_ambiente_nada_e_aplicado():
@@ -123,3 +132,71 @@ def test_config_invalida_impede_a_subida(monkeypatch, tmp_path):
     monkeypatch.setattr(configuracao, "PASTA", tmp_path)
     with pytest.raises(ValueError, match="provedor inválido"):
         configuracao.carregar("staging")
+
+
+# --- Canary e shadow ----------------------------------------------------------------------------
+
+
+def com_canary(percentual: int) -> dict:
+    canary = {
+        "ativo": True,
+        "percentual": percentual,
+        "subagentes": {"roteador": "v1"},
+        "categorias_shadow": ["fraude_vendedor", "artigo_proibido"],
+    }
+    return {**com_flags(), "rollout": {"canary": canary}}
+
+
+def ids_no_canary(percentual: int, quantos: int = 1000) -> list[str]:
+    return [f"cliente-{i}" for i in range(quantos) if configuracao.no_canary(f"cliente-{i}", percentual)]
+
+
+def test_sorteio_respeita_o_percentual_e_e_estavel():
+    assert 30 <= len(ids_no_canary(5)) <= 70  # ~5% de 1000
+    assert ids_no_canary(5) == ids_no_canary(5)  # o mesmo cliente cai sempre do mesmo lado
+    assert set(ids_no_canary(5)) <= set(ids_no_canary(25))  # ao subir 5 → 25%, quem já estava continua
+    assert not configuracao.no_canary(None, 50)  # sem id: versão estável
+
+
+def test_sem_canary_ativo_todos_recebem_a_estavel(monkeypatch):
+    monkeypatch.setattr(app, "CONFIG", com_flags())
+    dados = cliente.post("/chamado", json={"texto": "meu pedido atrasou", "cliente_id": "x"}).json()
+    assert dados["versao"] == "estavel"
+
+
+def test_cliente_no_canary_recebe_a_versao_nova(monkeypatch):
+    monkeypatch.setattr(app, "CONFIG", com_canary(50))
+    cliente_canary = ids_no_canary(50)[0]
+    dados = cliente.post(
+        "/chamado", json={"texto": "meu pedido atrasou", "cliente_id": cliente_canary}
+    ).json()
+    assert dados["versao"] == "canary"
+    assert dados["canary"]["percentual"] == 50
+
+
+def test_categoria_de_risco_roda_em_shadow(monkeypatch, capsys):
+    """Fraude: mesmo sorteado para o canary, o cliente recebe a estável; a nova só vai para o log."""
+    monkeypatch.setattr(app, "CONFIG", com_canary(50))
+    cliente_canary = ids_no_canary(50)[0]
+    texto = {"texto": "abri a caixa e estava vazia, é golpe", "cliente_id": cliente_canary}
+    dados = cliente.post("/chamado", json=texto).json()
+    assert dados["categoria"] == "fraude_vendedor"
+    assert dados["versao"] == "estavel (canary em shadow)"
+    log = capsys.readouterr().out
+    assert '"evento": "shadow"' in log and '"concordam": true' in log
+
+
+def test_erro_na_versao_em_shadow_nao_derruba_o_atendimento(monkeypatch):
+    monkeypatch.setattr(app, "CONFIG", com_canary(50))
+    original = app.atender.atender
+
+    def falha_na_nova(texto, categoria=None, mostrar_politica=False, versoes=None):
+        if versoes:
+            raise RuntimeError("versão nova quebrada")
+        return original(texto, categoria, mostrar_politica)
+
+    monkeypatch.setattr(app.atender, "atender", falha_na_nova)
+    texto = {"texto": "abri a caixa e estava vazia, é golpe", "cliente_id": ids_no_canary(50)[0]}
+    resposta = cliente.post("/chamado", json=texto)
+    assert resposta.status_code == 200
+    assert resposta.json()["versao"] == "estavel (canary em shadow)"

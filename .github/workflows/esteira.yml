@@ -142,6 +142,11 @@ jobs:
           sleep 5
           OLLAMA_MODELS=~/.ollama/models ollama pull "$LLM_MODELO"
 
+      # O gate avalia a versão CANDIDATA: as versões de prompt e a decodificação de gitops/staging
+      # (é por staging que toda versão nova entra). Provedor/modelo continuam os do eval (acima).
+      - name: Versões candidatas (gitops/staging/agents.yaml)
+        run: python agente/configuracao.py --exportar-eval staging | tee -a "$GITHUB_ENV"
+
       - name: Rodar os 36 chamados do golden dataset (promptfoo)
         # "|| true": casos errados são esperados; quem decide se aprova é o gate (etapa 6)
         run: |

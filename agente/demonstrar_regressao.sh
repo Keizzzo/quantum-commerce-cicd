@@ -15,7 +15,7 @@
 set -euo pipefail
 
 BRANCH="demo/regressao-fraude"
-PROMPT="agente/prompts/roteador.txt"
+PROMPT="agente/prompts/roteador-v1.txt"
 # No Windows, "python3" costuma ser só um atalho para a Microsoft Store: usa o que de fato roda
 PY=python3; "$PY" -c "" 2>/dev/null || PY=python
 

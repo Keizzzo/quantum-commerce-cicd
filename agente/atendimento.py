@@ -26,9 +26,19 @@ CATEGORIAS = [
     "artigo_proibido",
     "devolucao_ressarcimento",
 ]
-# Versão do prompt e tamanho máximo da resposta: no Azure vêm de gitops/<ambiente>/agents.yaml
-PROMPT_VERSAO = os.environ.get("PROMPT_VERSAO", "arquivo")
+SUBAGENTES = ["roteador", "especialista"]
+# Versão do prompt de cada sub-agente e tamanho máximo da resposta. No Azure vêm de
+# gitops/<ambiente>/agents.yaml; na esteira (evals), das versões declaradas em staging.
+VERSOES_PADRAO = {nome: os.environ.get(f"PROMPT_{nome.upper()}", "v1") for nome in SUBAGENTES}
 MAX_TOKENS_RESPOSTA = int(os.environ.get("LLM_MAX_TOKENS_RESPOSTA", "160"))
+
+
+def descrever(versoes: dict[str, str]) -> str:
+    """Ex.: {"roteador": "v1", "especialista": "v2"} → "roteador-v1+especialista-v2"."""
+    return "+".join(f"{nome}-{versoes[nome]}" for nome in SUBAGENTES)
+
+
+PROMPT_VERSAO = descrever(VERSOES_PADRAO)
 _STOPWORDS = set(
     "a o e de da do das dos em no na nos nas um uma para por com que se eu me meu minha ja ou".split()
 )
@@ -62,14 +72,15 @@ def recuperar(chamado: str, categoria: str) -> dict:
 
 
 @cache
-def prompt(nome: str) -> str:
-    """Lê o template. Com PROMPT_FONTE=mlflow, vem do Prompt Registry (Aula 5)."""
+def prompt(nome: str, versao: str | None = None) -> str:
+    """Lê o template prompts/<nome>-<versao>.txt. Com PROMPT_FONTE=mlflow, vem do Prompt Registry (Aula 5)."""
     if os.environ.get("PROMPT_FONTE") == "mlflow":
         import mlflow
 
         alias = os.environ.get("PROMPT_ALIAS", "producao")
         return mlflow.genai.load_prompt(f"prompts:/quantum-{nome}@{alias}").template
-    return (PASTA / "prompts" / f"{nome}.txt").read_text(encoding="utf-8")
+    versao = versao or VERSOES_PADRAO[nome]
+    return (PASTA / "prompts" / f"{nome}-{versao}.txt").read_text(encoding="utf-8")
 
 
 def preencher(template: str, **variaveis: str) -> str:
@@ -78,20 +89,24 @@ def preencher(template: str, **variaveis: str) -> str:
     return template
 
 
-def classificar(chamado: str) -> str:
-    saida = llm.completar(preencher(prompt("roteador"), chamado=chamado), max_tokens=30)
+def classificar(chamado: str, versao: str | None = None) -> str:
+    saida = llm.completar(preencher(prompt("roteador", versao), chamado=chamado), max_tokens=30)
     achado = re.search(r'"categoria"\s*:\s*"([a-z_]+)"', saida)
     categoria = achado.group(1) if achado else ""
     return categoria if categoria in CATEGORIAS else "indefinida"
 
 
-def atender(chamado: str, categoria: str | None = None) -> dict:
-    """Sem categoria, o roteador decide; com categoria (vinda do classificador), ele é pulado."""
-    categoria = categoria or classificar(chamado)
+def atender(chamado: str, categoria: str | None = None, versoes: dict[str, str] | None = None) -> dict:
+    """Sem categoria, o roteador decide; com categoria (vinda do classificador), ele é pulado.
+
+    versoes escolhe o prompt de cada sub-agente nesta chamada (o canary usa isso); padrão: VERSOES_PADRAO.
+    """
+    versoes = {**VERSOES_PADRAO, **(versoes or {})}
+    categoria = categoria or classificar(chamado, versoes["roteador"])
     trecho = recuperar(chamado, categoria)
     resposta = llm.completar(
         preencher(
-            prompt("especialista"),
+            prompt("especialista", versoes["especialista"]),
             categoria=categoria,
             documento=trecho["documento"],
             contexto=trecho["texto"],
@@ -103,7 +118,7 @@ def atender(chamado: str, categoria: str | None = None) -> dict:
         "categoria": categoria,
         "documento": trecho["documento"],
         "resposta": resposta.strip(),
-        "prompt_versao": PROMPT_VERSAO,
+        "prompt_versao": descrever(versoes),
         "modelo": f"{llm.PROVEDOR}:{llm.MODELO}",
     }
 

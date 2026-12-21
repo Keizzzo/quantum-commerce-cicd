@@ -40,6 +40,11 @@ def completar(prompt: str, temperatura: float | None = None, max_tokens: int = 4
     raise ValueError(f"LLM_PROVEDOR desconhecido: {PROVEDOR}")
 
 
+def top_p() -> float:
+    """Amostragem nucleus: 1.0 = considera todas as palavras possíveis (vem do GitOps do ambiente)."""
+    return float(os.environ.get("LLM_TOP_P", "1.0"))
+
+
 def _openai(prompt: str, temperatura: float, max_tokens: int) -> str:
     global _cliente
     if _cliente is None:
@@ -53,6 +58,7 @@ def _openai(prompt: str, temperatura: float, max_tokens: int) -> str:
         model=MODELO,
         messages=[{"role": "user", "content": prompt}],
         temperature=temperatura,
+        top_p=top_p(),
         max_tokens=max_tokens,
         seed=int(os.environ.get("LLM_SEED", "42")),  # reduz o ruído entre execuções do gate
     )
@@ -68,7 +74,7 @@ def _bedrock(prompt: str, temperatura: float, max_tokens: int) -> str:
     resposta = _cliente.converse(
         modelId=MODELO,
         messages=[{"role": "user", "content": [{"text": prompt}]}],
-        inferenceConfig={"temperature": temperatura, "maxTokens": max_tokens},
+        inferenceConfig={"temperature": temperatura, "topP": top_p(), "maxTokens": max_tokens},
     )
     return resposta["output"]["message"]["content"][0]["text"]
 
