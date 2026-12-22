@@ -9,7 +9,7 @@
 #
 # Segredos (chaves de API) NÃO entram aqui: ficam nas App Settings do Azure / secrets do GitHub.
 ambiente: producao
-versao_config: "2026-12-22.1"   # mude a cada alteração: aparece no /saude e no front
+versao_config: "2026-12-22.2"   # mude a cada alteração: aparece no /saude e no front
 
 agente:
   provedor: simulado            # simulado | openai | bedrock
@@ -30,9 +30,9 @@ flags:
 
 rollout:
   canary:
-    ativo: true
-    percentual: 25              # % dos clientes que recebem a versão nova (5 → 25 → 100)
-    subagentes: {especialista: v3}  # só o que muda em relação à estável, ex.: {roteador: v2}
+    ativo: false
+    percentual: 0               # % dos clientes que recebem a versão nova (5 → 25 → 100)
+    subagentes: {}              # só o que muda em relação à estável, ex.: {roteador: v2}
     # Nestas categorias a versão nova roda em SHADOW: o cliente recebe a resposta da estável e a nova
     # só é registrada no log para comparação. Erro aqui custa dinheiro do cliente ou é problema legal.
     categorias_shadow: [fraude_vendedor, artigo_proibido]
