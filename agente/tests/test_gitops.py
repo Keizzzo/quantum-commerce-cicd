@@ -25,10 +25,15 @@ def test_configuracao_do_ambiente_e_valida(ambiente):
 
 
 def test_ambientes_tem_os_mesmos_campos():
-    """Staging e produção diferem em VALORES, nunca em estrutura: senão a promoção vira adivinhação."""
+    """Staging e produção diferem em VALORES, nunca em estrutura: senão a promoção vira adivinhação.
+
+    rollout.canary.subagentes é um mapa cujo conteúdo É o valor (vazio em staging, {especialista: v2}
+    num canary em produção), então conta como um campo só.
+    """
+    mapas_de_valor = {"rollout.canary.subagentes."}
 
     def campos(dado, prefixo=""):
-        if not isinstance(dado, dict):
+        if not isinstance(dado, dict) or prefixo in mapas_de_valor:
             return {prefixo}
         return set().union(*(campos(v, f"{prefixo}{k}.") for k, v in dado.items()))
 
