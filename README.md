@@ -1,105 +1,110 @@
-# AIE · DevOps para IA — repositório dos laboratórios
+# Quantum Commerce · esteira de CI/CD para um agente de IA
 
-Código-base dos laboratórios da disciplina **Deploy and CI/CD** do MBA AI Engineering (FIAP).
-Use **Use this template → Create a new repository** (público) e trabalhe no seu.
+Projeto Integrador da disciplina **Deploy and CI/CD** (FIAP MBA AI Engineering). Uma esteira que mede a qualidade
+do agente de atendimento em todo pull request, **barra a versão pior antes do merge** e publica com segurança:
+staging primeiro, produção com aprovação humana, configuração por GitOps e rollout canary.
 
-## Qual stack em cada lab
+| | |
+|---|---|
+| **Agente em produção** | https://quantum-agente-prod-95ccca.azurewebsites.net |
+| **Agente em staging** | https://quantum-agente-staging-95ccca.azurewebsites.net |
+| **Execuções da esteira** | [Actions › Esteira do agente](https://github.com/Keizzzo/quantum-commerce-cicd/actions/workflows/esteira.yml) |
+| **Versão rodando** | `GET /saude` em cada ambiente (commit, versão da configuração, prompts e canary) |
 
-A regra da disciplina: **AWS Academy primeiro; GitHub Actions + Azure Web Apps quando o Academy não
-der; stack 100% gratuita quando nenhuma das duas se encaixar.**
+## O agente
 
-| Aula | Laboratório | Onde roda | Roteiro |
-| --- | --- | --- | --- |
-| 1 · Cultura DevOps | CODEOWNERS: branch → teste → PR → revisão → merge protegido | GitHub + terminal/Codespace | [aula-01-codeowners](roteiros/aula-01-codeowners.md) |
-| 2 · CI/CD para IA | Pipeline do classificador: lint → testes → dados → treino → **model gate** → build → deploy | GitHub Actions + **AWS Academy** (Lambda + ECR) | [aula-02](roteiros/aula-02.md) |
-| 3 · GitOps | Repositório de configuração, Argo CD, *drift*, PR com policy-as-code | **Gratuito**: kind + Argo CD no Codespaces | [aula-03](roteiros/aula-03.md) |
-| 4 · Rollout | Canary com aliases ponderados do Lambda, rollback automático | **AWS Academy** (Lambda) | [aula-04](roteiros/aula-04.md) |
-| 5 · MLOps e LLMOps | MLflow: Model Registry com aliases e Prompt Registry | **AWS Academy** (EC2 + S3) ou **gratuito** (MLflow local) | [aula-05](roteiros/aula-05.md) |
-| 6 · Capstone | **Agent gate** sobre o golden dataset + deploy do agente | GitHub Actions + Ollama (gratuito) no gate; deploy no **AWS Academy** (Lambda), com o Azure Web Apps como alternativa | [aula-06](roteiros/aula-06.md) |
+Dois passos: o **roteador** classifica o chamado em uma de 6 categorias (entrega, devolução, defeito, falsificado,
+fraude do vendedor, item proibido) e o **especialista** responde com a política daquela categoria (RAG).
+Código em [`agente/`](agente/); os prompts são versionados em [`agente/prompts/`](agente/prompts/).
 
-O capstone também fica no AWS Academy: as credenciais expiram a cada sessão de 4h e, com o lab encerrado,
-a URL da função Lambda responde 502 e a EC2 troca de IP: ligue o lab (*Start Lab*) e refaça o deploy se precisar
-(1 a 2 min). *A validar:* se o capstone precisa ficar acessível sem o lab (teste de 12/10/2026).
-Veja `roteiros/setup-aws-academy.md`, passo 4.
+O risco que a esteira resolve: trocar uma frase do prompt passa no lint, nos testes e no build, e mesmo assim pode
+fazer o agente mandar a política errada para quem relata um golpe.
 
-## Atualizando a sua cópia
+## A esteira ([`esteira.yml`](.github/workflows/esteira.yml))
 
-O *Use this template* faz uma **cópia independente** (não é *fork*): ela **não** recebe sozinha o que o professor publica depois.
-Passo a passo completo, com os casos de `main` protegida e de `push` recusado: [`roteiros/atualizar-sua-copia.md`](roteiros/atualizar-sua-copia.md).
+| Etapa | Ferramenta | Quando | Mediana |
+|---|---|---|---|
+| 1 · Lint | ruff | PR | 0,2 min |
+| 2 · Testes unitários | pytest (provedor simulado, sem rede) | PR | 0,5 min |
+| 3 · Testes de dados | pytest: golden dataset, `limites.yaml` e `gitops/` | PR | 0,5 min |
+| 4 · Build | Docker (imagem testada) + pacote zip | PR | 0,4 min |
+| 5 · Evals | promptfoo + Ollama `qwen2.5:3b` no runner, 36 chamados | PR | 8,3 min |
+| 6 · **Agent gate** | [`agent_gate.py`](agente/agent_gate.py) | PR | 0,2 min |
+| 7a · Deploy staging + smoke test | Azure Web Apps | merge na `main` | 2,7 min |
+| aprovação manual | environment `producao` | | |
+| 7b · Deploy produção + smoke test | Azure Web Apps | após aprovação | 2,8 min |
 
-**O que mudou no template desde a Aula 1, e quem precisa atualizar:**
+As etapas 1–6 são **obrigatórias para o merge** (ruleset `proteger-main`). O mesmo pacote vai para staging e
+produção (*build once, deploy many*).
 
-| Data | O que mudou | Precisa atualizar? |
-| --- | --- | --- |
-| 10/10/2026 | `roteiros/aula-02.md` (demo de 5 min, salas do Teams, "quando travar") e `roteiros/atualizar-sua-copia.md` | Não: leia direto aqui no GitHub |
-| 12/10/2026 | **`.github/workflows/canary-classificador.yml`: o canary promovia a versão ruim** (corrigido); avisos sobre o fim do lab nos roteiros | **Sim, antes da Aula 4** |
+## Agent gate
 
-**Aula 2: não precisa atualizar** (classificador, testes e workflows da Aula 2 não mudaram). **Antes da Aula 4**, no terminal do Codespace, dentro da sua cópia
-(só vale se você não editou esses arquivos):
+O golden dataset ([`agente/golden/`](agente/golden/)) tem 36 chamados anotados, 6 por categoria. O gate mede três
+camadas: **roteamento** (classificou certo?), **recuperação** (leu a política certa?) e **resposta** (trouxe o trecho
+esperado?), **por categoria**, porque a média esconde regressões.
+
+Reprova (exit code 1) se qualquer categoria e camada:
+- ficar abaixo do **piso** ([`limites.yaml`](agente/limites.yaml)): 50% em geral; fraude 83%, item proibido 66%,
+  falsificado 100%;
+- cair mais de **1 caso** contra a **baseline** ([`baseline.json`](agente/baseline.json): mediana baixa de 4
+  execuções da versão estável; a tolerância de 1 caso foi medida rodando a mesma versão 4 vezes).
+
+**Evidência:** no PR #4 uma regra nova no roteador subiu a média de 86% para 89%, mas item proibido caiu para 50%
+(piso 66%), e o merge ficou bloqueado. A regressão é reproduzível com
+[`demonstrar_regressao.sh`](agente/demonstrar_regressao.sh).
+
+## GitOps ([`gitops/`](gitops/))
+
+Um arquivo por ambiente, `gitops/<ambiente>/agents.yaml`: provedor, decodificação, versão do prompt de cada
+sub-agente, flags (incluindo o **kill switch**) e canary.
+- O app lê o arquivo ao subir e ele **vence as variáveis de ambiente**: ninguém muda produção pelo portal.
+- Segredos nunca entram no arquivo; a etapa 3 barra campos que parecem segredo, valores fora de faixa e prompts
+  inexistentes.
+- **Promoção é um PR**: staging muda primeiro; levar a produção é outro PR, com aprovação.
+
+Modelo push-based (o merge dispara a esteira). O modelo pull-based do template (Argo CD + Kubernetes) ficou como
+referência em [`docs/referencia-template/`](docs/referencia-template/).
+
+## Rollout
+
+`staging (100%) → canary 5% → 25% → 100% ou rollback`, configurado em `rollout.canary` do `agents.yaml`.
+- **Sorteio estável:** `sha256(cliente_id) % 100 < percentual`, então o mesmo cliente sempre cai do mesmo lado.
+- **Shadow** em fraude do vendedor e item proibido: o cliente recebe a versão estável e a nova roda escondida, só
+  para comparação no log.
+- **Travas:** sem canary em staging; o canary de produção só usa versões que o gate já avaliou em staging.
+
+**Rollout real (PRs #9 a #12):** a v2 do especialista foi barrada pelo gate (regressão real em item proibido,
+confirmada caso a caso); a v3 corrigiu, passou no gate e foi para um canary de 25%; uma segunda amostra mostrou que
+ela negava reembolso em pedido atrasado, e foi feito o **rollback** por PR. A versão estável de produção nunca saiu
+da v1.
+
+## Documentação
+
+- [`docs/metricas.md`](docs/metricas.md): **livro de métricas** com valores medidos (DORA, duração da esteira,
+  métricas do agente), SLOs e alertas.
+- [`docs/evidencias/`](docs/evidencias/): prints da esteira, do gate reprovando, do GitOps e do rollout, com um
+  índice explicando cada um.
+- [`docs/prompts-plano-de-testes.md`](docs/prompts-plano-de-testes.md): prompts usados para gerar o plano de
+  testes com IA e o que a revisão mudou.
+
+## Rodar localmente
 
 ```bash
-git remote add template https://github.com/guilherme-argentino/aie-devops-labs.git   # só na primeira vez
-git fetch template
-git checkout template/main -- .github/workflows/canary-classificador.yml roteiros
-git add -A && git commit -m "Atualiza do template" && git push
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pytest -q                                           # 110 testes, sem rede
+ruff check . && ruff format --check .
+cd agente && LLM_PROVEDOR=simulado uvicorn app:app --reload   # front em http://localhost:8000
 ```
 
-Se a sua `main` está protegida, faça numa branch e abra um Pull Request. Se o `push` for recusado por causa do workflow, edite o arquivo pelo
-navegador (detalhes no roteiro). **Não** traga a pasta `.github` inteira: ela sobrescreve o seu `CODEOWNERS` da Aula 1.
+## Limitação assumida
 
-## Antes da primeira aula
+Produção usa o provedor **simulado** (respostas por regras, custo zero); o gate avalia com um modelo real
+(`qwen2.5:3b`). Trocar por um LLM real é um PR no `gitops/`, seguido de uma nova rodada do gate e da
+recalibração da baseline com esse modelo.
 
-1. [`roteiros/setup-aws-academy.md`](roteiros/setup-aws-academy.md) — confira quais serviços o seu Learner Lab libera
-2. [`roteiros/setup-gratuito.md`](roteiros/setup-gratuito.md) — Codespaces (use este ambiente em todas as aulas)
-3. [`roteiros/setup-azure.md`](roteiros/setup-azure.md) — só para a Aula 6. **Leia as regras da parceria:** a sua
-   assinatura do Azure for Students só cria recursos em **algumas regiões (a sua lista é só sua)**; descubra-as
-   antes. O script `azure/criar-webapp.sh` faz isso por você
+---
 
-## Estrutura
-
-```text
-azure/           Aula 6     — criar-webapp.sh: cria o Web App descobrindo uma região permitida
-classificador/   Aulas 2 e 4 — classificador de avaliações (treino, model gate, serviço Lambda, canary)
-gitops/          Aula 3     — Kustomize (base + overlays), Argo CD, policy-as-code do PR
-mlops/           Aula 5     — MLflow: registro de modelo, promoção por alias, Prompt Registry
-agente/          Aulas 5–6  — agente de atendimento (Quantum Commerce), golden dataset, agent gate
-.github/         workflows de cada aula
-roteiros/        passo a passo e setup
-```
-
-## Comandos úteis
-
-```bash
-pytest                                # todos os testes unitários (sem rede)
-ruff check . && ruff format --check . # lint
-python classificador/treino.py        # treina e mede
-python classificador/model_gate.py artefatos/metricas.json
-```
-
-## Status dos testes
-
-**Testado** (pytest: 36 testes; ruff; `actionlint`) e **executado no GitHub Actions**: o CI do classificador
-(todas as etapas até o *build* da imagem) e o *agent gate* completo, com Ollama no runner — ambos passaram:
-
-- classificador: treino, model gate (aprova a base saudável e reprova o `lote-novo.csv`), imagem do Lambda
-  rodando em Docker e canary contra o alias local (promove o saudável, reverte o que erra 20%)
-- GitOps: Kustomize, Argo CD v3.5.3 em kind sincronizando os dois ambientes a partir de um Git, promoção
-  por commit (~40 s), *drift* (produção fica `OutOfSync`, staging se cura)
-- MLflow 3.16: registro, promoção por alias, bloqueio do lote ruim, rollback e Prompt Registry
-- agent gate: promptfoo 0.123 + Ollama (`qwen2.5:3b`): 28/36 casos, passa nos pisos de `limites.yaml`;
-  o provedor `simulado` reprova. ~11 min numa máquina de 4 núcleos e **13 min no runner do GitHub (2 vCPU)**
-- Codespace de 2 núcleos, criado de verdade: construção do devcontainer, `postCreate`, `pytest` (37 testes),
-  `subir-cluster.sh` (183 s) com o Argo CD sincronizando os dois ambientes do GitHub, *drift* (produção
-  `OutOfSync`, staging se cura) e Ollama (modelo baixado em 52 s). Isso revelou e corrigiu 3 bugs: `moby` na
-  imagem Debian trixie, `zstd` ausente para o Ollama e scripts sem bit de execução.
-- juiz de fidelidade (extra opcional, `qwen2.5:3b`): testado em 6 casos locais — pegou a contradição real e
-  deu 2 alarmes falsos, por isso só informa por padrão (ainda não rodou no GitHub)
-
-**Nunca executado** — precisa de conta real ou do GitHub:
-
-- os scripts da AWS (`publicar.sh`, `trafego.sh`, `servidor-mlflow-ec2.sh`) e o uso do Bedrock
-- os workflows `deploy-classificador` e `canary-classificador` (precisam dos secrets da AWS); passaram só no
-  `actionlint`. Já rodaram no GitHub: o CI, o *agent gate*, o `gitops-pr` (dois PRs) e o `deploy-agente-azure`
-  (deploy real num Web App F1 de uma assinatura Visual Studio, agente respondendo; sem LLM real em produção)
-
-Ver o aviso no topo de cada roteiro de setup.
+Base: template [`aie-devops-labs`](https://github.com/guilherme-argentino/aie-devops-labs) da disciplina. Os
+roteiros dos laboratórios continuam em [`roteiros/`](roteiros/) e o classificador das aulas 2 e 4 em
+[`classificador/`](classificador/).
